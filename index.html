@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Généalogique – personnes manquantes</title>
+<style>
+:root{--bg:#faf8f4;--fg:#222;--mut:#6b6558;--card:#fff;--line:#e2ddd2;--acc:#7a3e1d;--ok:#2e6b3f}
+@media(prefers-color-scheme:dark){:root{--bg:#1d1b18;--fg:#eee9df;--mut:#a39c8c;--card:#26231f;--line:#3a352d;--acc:#e0a070;--ok:#7fc093}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,sans-serif}
+main{max-width:980px;margin:0 auto;padding:16px}h1{font-size:1.3rem;margin:.2em 0}h2{font-size:1.05rem;margin:0 0 8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin:12px 0}
+.mut{color:var(--mut);font-size:.88rem}button,.btn{background:var(--acc);color:#fff;border:0;border-radius:7px;padding:7px 12px;font:inherit;cursor:pointer;text-decoration:none;display:inline-block}
+button.sec{background:transparent;color:var(--acc);border:1px solid var(--acc)}input,select{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--fg);max-width:100%}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.p{border-top:1px solid var(--line);padding:10px 0}.p:first-child{border:0}
+.tag{display:inline-block;font-size:.75rem;border:1px solid var(--line);border-radius:99px;padding:1px 8px;margin:2px 3px 2px 0;color:var(--mut)}
+.tag.k{border-color:var(--acc);color:var(--acc)}.done{opacity:.5}pre{white-space:pre-wrap;word-break:break-all;background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:8px;margin:6px 0}
+label.chk{display:inline-flex;gap:4px;align-items:center;margin-right:10px}details summary{cursor:pointer;color:var(--acc)}
+</style>
+</head>
+<body><main>
+<h1>Agent Généalogique</h1>
+<p class="mut">Tout tourne dans votre navigateur : votre fichier GEDCOM n'est envoyé nulle part.</p>
+
+<section class="card">
+<h2>1. Votre arbre actuel</h2>
+<p class="mut">Exportez votre arbre en GEDCOM (depuis Geneanet ou votre logiciel), puis chargez-le ici.</p>
+<input type="file" id="file">
+<details style="margin-top:8px"><summary>Le fichier ne se charge pas ? Coller le contenu</summary>
+<textarea id="paste" rows="5" style="width:100%" placeholder="Collez ici le contenu du .ged"></textarea>
+<button id="go" class="sec">Analyser le texte collé</button></details>
+<span id="stat" class="mut"></span>
+</section>
+
+<section class="card">
+<h2>1b. Scanner Geneanet (optionnel)</h2>
+<p class="mut">Téléchargez <a href="scan.py" download>scan.py</a> et <a href="searcher.py" download>searcher.py</a>, puis lancez <code>python3 scan.py arbre.ged -o rapport.html</code> sur votre ordinateur. Chargez ensuite le <code>rapport.json</code> généré : les meilleures fiches apparaissent dans chaque ligne.</p>
+<input type="file" id="rep"> <span id="repstat" class="mut"></span>
+</section>
+
+<section class="card" id="s2" hidden>
+<h2>2. Manques détectés</h2>
+<div class="row" style="margin-bottom:8px">
+<span class="mut">Chercher :</span>
+<label class="chk"><input type="checkbox" class="f" value="parents" checked> parents</label>
+<label class="chk"><input type="checkbox" class="f" value="naissance" checked> naissance</label>
+<label class="chk"><input type="checkbox" class="f" value="deces" checked> décès</label>
+<label class="chk"><input type="checkbox" class="f" value="mariage" checked> mariage</label>
+<label class="chk"><input type="checkbox" class="f" value="lieu" checked> lieux manquants</label>
+</div>
+<div class="row">
+<input id="q" placeholder="Filtrer par nom…" size="16">
+<label class="mut">± <input id="tol" type="number" value="5" min="0" max="30" style="width:60px"> ans</label>
+<label class="chk mut"><input type="checkbox" id="useplace" checked> chercher avec le lieu :</label>
+<select id="psrc"><option value="auto">premier disponible</option><option value="BIRT">naissance</option><option value="DEAT">décès</option><option value="MARR">mariage</option></select>
+<label class="chk mut"><input type="checkbox" id="hidedone" checked> masquer traités</label>
+</div>
+<p id="count" class="mut"></p>
+<div id="list"></div>
+<div class="row"><button class="sec" id="csv">Exporter la liste (CSV)</button></div>
+</section>
+
+<section class="card" id="s3" hidden>
+<h2>3. Export GEDCOM de la fiche choisie</h2>
+<p class="mut">Pour chaque personne : ouvrez la recherche Geneanet, choisissez le bon résultat, collez ici l'adresse de sa fiche (gw.geneanet.org/…). La commande d'export apparaît dans sa ligne ci-dessus.</p>
+<div class="row"><label>Pseudo de l'arbre source / identifiant <input id="user" placeholder="ex. legnou_w" ></label>
+<label>Portée <select id="scope"><option value="all">all (fiche + liens)</option><option value="descendants">descendants</option><option value="ancestors">ancestors</option></select></label></div>
+<p class="mut">Les valeurs de « portée » sont à vérifier dans le README de <code>geneanet_export</code> (<code>exportgeneanet export --help</code>) : seule la valeur <code>all</code> est confirmée.</p>
+<details><summary>Et ensuite ?</summary>
+<ol class="mut"><li>Installer l'outil une fois : <code>pip install geneanet_export</code> (voir son README).</li>
+<li>Lancer la commande copiée, puis importer le .ged obtenu dans votre logiciel : il proposera de fusionner les personnes déjà présentes.</li></ol></details>
+</section>
+</main>
+<script>
+/* ---------- logique pure (testable sous node) ---------- */
+function decode(buf){
+  try{return new TextDecoder('utf-8',{fatal:true}).decode(buf)}catch(e){return new TextDecoder('windows-1252').decode(buf)}
+}
+function parseGed(text){
+  const indis={},fams={};let cur=null,ctx=null,sub=null;
+  for(const raw of text.split(/\r?\n/)){
+    const m=raw.match(/^\s*(\d+)\s+(?:(@[^@]+@)\s+)?(\w+)\s?(.*)$/);if(!m)continue;
+    const lvl=+m[1],id=m[2],tag=m[3],val=m[4].trim();
+    if(lvl===0){cur=null;sub=null;
+      if(tag==='INDI'){cur=indis[id]={id,name:'',sex:'',famc:[],fams:[],ev:{}};ctx='I'}
+      else if(tag==='FAM'){cur=fams[id]={id,husb:null,wife:null,chil:[],ev:{}};ctx='F'}
+      continue}
+    if(!cur)continue;
+    if(lvl===1){sub=null;
+      if(ctx==='I'){
+        if(tag==='NAME'&&!cur.name)cur.name=val;
+        else if(tag==='SEX')cur.sex=val;
+        else if(tag==='FAMC')cur.famc.push(val);
+        else if(tag==='FAMS')cur.fams.push(val);
+        else if(['BIRT','CHR','DEAT','BURI'].includes(tag)){sub=tag;cur.ev[tag]=cur.ev[tag]||{date:'',plac:'',has:true}}
+      }else{
+        if(tag==='HUSB')cur.husb=val;else if(tag==='WIFE')cur.wife=val;else if(tag==='CHIL')cur.chil.push(val);
+        else if(tag==='MARR'){sub=tag;cur.ev.MARR=cur.ev.MARR||{date:'',plac:'',has:true}}
+      }
+    }else if(lvl===2&&sub){
+      if(tag==='DATE')cur.ev[sub].date=val;else if(tag==='PLAC')cur.ev[sub].plac=val;
+    }
+  }
+  return{indis,fams};
+}
+function splitName(n){
+  const m=(n||'').match(/^(.*?)\s*\/(.*?)\/\s*(.*)$/);
+  return m?{given:m[1].trim(),sur:m[2].trim()}:{given:(n||'').trim(),sur:''};
+}
+function yearOf(d){const m=(d||'').match(/\b(\d{4})\b/);return m?+m[1]:null}
+function analyse(g,minAgeDeath=100,now=new Date().getFullYear()){
+  const out=[];
+  for(const p of Object.values(g.indis)){
+    const nm=splitName(p.name),issues=[];
+    const birth=p.ev.BIRT||p.ev.CHR||{},by=yearOf(birth.date);
+    let father=null,mother=null;
+    if(p.famc.length){const f=g.fams[p.famc[0]];if(f){father=f.husb;mother=f.wife}}
+    const fatherName=father&&g.indis[father]?splitName(g.indis[father].name):null;
+    const motherName=mother&&g.indis[mother]?splitName(g.indis[mother].name):null;
+    if(!father&&!mother)issues.push({k:'parents',t:'parents inconnus'});
+    else if(!father)issues.push({k:'parents',t:'père inconnu'});
+    else if(!mother)issues.push({k:'parents',t:'mère inconnue'});
+    if(!birth.date)issues.push({k:'naissance',t:'date de naissance'});
+    if(birth.date&&!birth.plac)issues.push({k:'lieu',t:'lieu de naissance'});
+    if(p.ev.DEAT&&!p.ev.DEAT.plac)issues.push({k:'lieu',t:'lieu de décès'});
+    if(by&&now-by>minAgeDeath&&!p.ev.DEAT&&!p.ev.BURI)issues.push({k:'deces',t:'décès (né il y a '+(now-by)+' ans)'});
+    let spouse=null,marrPlace='';
+    for(const fid of p.fams){const f=g.fams[fid];if(!f)continue;
+      const sid=f.husb===p.id?f.wife:f.husb;
+      if(f.ev.MARR&&f.ev.MARR.plac&&!marrPlace)marrPlace=f.ev.MARR.plac;
+      if(f.ev.MARR&&f.ev.MARR.date&&!f.ev.MARR.plac)issues.push({k:'lieu',t:'lieu de mariage'});
+      if(sid&&!(f.ev.MARR&&(f.ev.MARR.date||f.ev.MARR.plac))){
+        spouse=g.indis[sid]?splitName(g.indis[sid].name):null;
+        issues.push({k:'mariage',t:'mariage'+(spouse?' avec '+(spouse.given+' '+spouse.sur).trim():'')})}
+    }
+    const nmOf=id=>{const x=g.indis[id];if(!x)return'?';const n=splitName(x.name);const y=yearOf((x.ev.BIRT||x.ev.CHR||{}).date);return (n.given+' '+n.sur).trim()+(y?' ('+y+')':'')};
+    const evs=['BIRT','CHR','DEAT','BURI'].filter(k=>p.ev[k]).map(k=>({k,date:p.ev[k].date,plac:p.ev[k].plac}));
+    const unions=p.fams.map(fid=>{const f=g.fams[fid];if(!f)return null;const sid=f.husb===p.id?f.wife:f.husb;
+      return{spouse:sid?nmOf(sid):'',marr:f.ev.MARR?{date:f.ev.MARR.date,plac:f.ev.MARR.plac}:null,children:f.chil.map(nmOf)}}).filter(Boolean);
+    const info={sex:p.sex,evs,father:father?nmOf(father):'',mother:mother?nmOf(mother):'',unions};
+    if(issues.length)out.push({info,id:p.id,given:nm.given,sur:nm.sur,sex:p.sex,by,birthPlace:birth.plac||'',
+      fatherName,motherName,spouse,issues,places:{BIRT:birth.plac||'',DEAT:(p.ev.DEAT||{}).plac||'',MARR:marrPlace,BURI:(p.ev.BURI||{}).plac||''},hasEv:{BIRT:!!(p.ev.BIRT||p.ev.CHR),DEAT:!!(p.ev.DEAT||p.ev.BURI),MARR:p.fams.some(f=>g.fams[f]&&g.fams[f].ev.MARR)},score:issues.length});
+  }
+  out.sort((a,b)=>b.score-a.score||(a.sur+a.given).localeCompare(b.sur+b.given));
+  return out;
+}
+function pickPlace(r,src){
+  const o=src==='auto'?['BIRT','DEAT','MARR','BURI']:[src];
+  for(const k of o)if(r.places[k])return r.places[k];return '';
+}
+function searchUrl(r,tol,usePlace,src){
+  const q=new URLSearchParams({go:'1',nom:r.sur,prenom:r.given.split(' ')[0],size:'10'});
+  if(r.by){q.set('type_periode','between');q.set('from',r.by-tol);q.set('to',r.by+tol)}
+  const pl=usePlace?pickPlace(r,src||'auto'):'';if(pl)q.set('place__0__',pl.split(',')[0].trim());
+  return 'https://www.geneanet.org/fonds/individus/?'+q.toString();
+}
+function parseGwUrl(u){
+  try{const x=new URL(u.trim());if(!/geneanet\.org$/.test(x.hostname))return null;
+    const owner=x.pathname.replace(/^\/+/,'').split('/')[0];
+    const p=x.searchParams.get('p'),n=x.searchParams.get('n'),oc=x.searchParams.get('oc')||'0';
+    if(!owner||!p||!n)return null;return{owner,p,n,oc}}catch(e){return null}
+}
+function exportCmd(sel,user,scope){
+  return 'exportgeneanet export --username '+(user||'<votre_pseudo>')+' --scope '+scope+
+    ' --individual '+sel.p+'.'+sel.n+'.'+sel.oc+'   # arbre source: '+sel.owner;
+}
+if(typeof module!=='undefined')module.exports={parseGed,analyse,searchUrl,parseGwUrl,exportCmd,splitName};
+</script>
+<script>
+/* ---------- interface ---------- */
+if(typeof document!=='undefined'&&document.getElementById('file')){
+const $=id=>document.getElementById(id);
+let rows=[],state={},scan={};
+try{state=JSON.parse(localStorage.getItem('ag_state')||'{}')}catch(e){}
+const save=()=>{try{localStorage.setItem('ag_state',JSON.stringify(state))}catch(e){}};
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+$('user').value=state._user||'';
+function load(text){
+  const g=parseGed(text);
+  rows=analyse(g);
+  $('stat').textContent=' '+Object.keys(g.indis).length+' personnes, '+Object.keys(g.fams).length+' familles.';
+  $('s2').hidden=false;$('s3').hidden=false;render();
+}
+$('file').onchange=async e=>{
+  const f=e.target.files[0];if(!f)return;
+  try{load(decode(await f.arrayBuffer()))}catch(err){$('stat').textContent=' Lecture impossible : '+err.message}
+};
+$('go').onclick=()=>load($('paste').value);
+const LBL={BIRT:'Naissance',CHR:'Baptême',DEAT:'Décès',BURI:'Inhumation'};
+function detail(i){
+  const l=[];
+  i.evs.forEach(e=>l.push(LBL[e.k]+' : '+(esc((e.date||'?')+(e.plac?' – '+e.plac:'')))));
+  l.push('Père : '+esc(i.father||'inconnu'));l.push('Mère : '+esc(i.mother||'inconnue'));
+  i.unions.forEach(u=>{l.push('Union avec '+esc(u.spouse||'inconnu(e)')+(u.marr?' – mariage : '+esc((u.marr.date||'?')+(u.marr.plac?' – '+u.marr.plac:'')):' – mariage : inconnu'));
+    if(u.children.length)l.push('&nbsp;&nbsp;Enfants : '+esc(u.children.join(', ')))});
+  return '<div class="mut" style="padding:4px 0">'+l.join('<br>')+'</div>';
+}
+function placeTags(r){
+  const N={BIRT:'naissance',DEAT:'décès',MARR:'mariage'};
+  return Object.keys(N).filter(k=>r.hasEv[k]).map(k=>r.places[k]?'<span class="tag" style="color:var(--ok);border-color:var(--ok)">📍 '+N[k]+' : '+esc(r.places[k].split(',')[0])+'</span>':'<span class="tag">✗ lieu '+N[k]+'</span>').join('');
+}
+$('rep').onchange=async e=>{const f=e.target.files[0];if(!f)return;
+  try{scan=JSON.parse(await f.text());$('repstat').textContent=' '+Object.keys(scan).length+' personnes scannées.';render()}catch(err){$('repstat').textContent=' Fichier invalide.'}};
+function cands(r){const c=scan[r.id];if(!c)return'';
+  if(!c.length)return'<div class="mut">Scan : aucun candidat probable.</div>';
+  return c.map((x,i)=>'<div class="row" style="margin:3px 0"><b style="color:'+(x.score>=75?'var(--ok)':'var(--mut)')+'">'+x.score+'/100</b> <a target="_blank" rel="noopener" href="'+esc(x.url)+'">'+esc((x.given+' '+x.sur).trim())+(x.by?' ('+x.by+')':'')+'</a> <button class="sec pk" data-i="'+i+'">Choisir</button><div class="mut" style="width:100%;font-size:.8rem">'+esc((x.why||[]).join(' · '))+'</div></div>').join('')}
+function render(){
+  const act=[...document.querySelectorAll('.f:checked')].map(x=>x.value);
+  const q=$('q').value.toLowerCase(),tol=+$('tol').value||0,up=$('useplace').checked,hd=$('hidedone').checked;
+  const user=$('user').value,scope=$('scope').value;
+  const vis=rows.map(r=>({...r,shown:r.issues.filter(i=>act.includes(i.k))})).filter(r=>r.shown.length)
+    .filter(r=>!q||(r.given+' '+r.sur).toLowerCase().includes(q))
+    .filter(r=>!(hd&&state[r.id]&&state[r.id].done));
+  $('count').textContent=vis.length+' personne(s) avec un manque.';
+  $('list').innerHTML=vis.slice(0,200).map(r=>{
+    const s=state[r.id]||{},sel=s.url?parseGwUrl(s.url):null;
+    return '<div class="p'+(s.done?' done':'')+'" data-id="'+r.id+'"><div><b>'+esc(r.given)+' '+esc(r.sur)+'</b> <span class="mut">'+(r.by?'né(e) ~'+r.by:'')+''+'</span></div>'+
+    '<details><summary class="mut">Détails</summary>'+detail(r.info)+'</details>'+
+    '<div>'+placeTags(r)+'</div>'+cands(r)+'<div>'+r.shown.map(i=>'<span class="tag k">'+esc(i.t)+'</span>').join('')+'</div>'+
+    '<div class="row"><a class="btn" target="_blank" rel="noopener" href="'+esc(searchUrl(r,tol,up,$('psrc').value))+'">Chercher sur Geneanet</a>'+
+    '<input class="url" placeholder="Coller l\'adresse de la fiche choisie" size="34" value="'+esc(s.url||'')+'">'+
+    '<button class="sec dn">'+(s.done?'Rouvrir':'Traité')+'</button></div>'+
+    (s.url?(sel?'<pre>'+esc(exportCmd(sel,user,scope))+'</pre><button class="sec cp">Copier la commande</button>':'<div class="mut">Adresse non reconnue (attendu : gw.geneanet.org/pseudo?p=…&n=…).</div>'):'')+
+    '</div>'}).join('')+(vis.length>200?'<p class="mut">… affichage limité aux 200 premiers, affinez avec le filtre.</p>':'');
+}
+$('list').addEventListener('change',e=>{if(e.target.classList.contains('url')){const id=e.target.closest('.p').dataset.id;state[id]=Object.assign(state[id]||{},{url:e.target.value});save();render()}});
+$('list').addEventListener('click',e=>{
+  const p=e.target.closest('.p');if(!p)return;const id=p.dataset.id;
+  if(e.target.classList.contains('pk')){const x=(scan[id]||[])[+e.target.dataset.i];if(x){state[id]=Object.assign(state[id]||{},{url:x.url});save();render()}}
+  if(e.target.classList.contains('dn')){state[id]=Object.assign(state[id]||{},{done:!(state[id]&&state[id].done)});save();render()}
+  if(e.target.classList.contains('cp')){const t=p.querySelector('pre').textContent.replace(/\s+#.*$/,'');navigator.clipboard&&navigator.clipboard.writeText(t);e.target.textContent='Copié ✓'}
+});
+['q','tol','useplace','psrc','hidedone','scope'].forEach(i=>$(i).addEventListener('input',render));
+document.querySelectorAll('.f').forEach(x=>x.onchange=render);
+$('user').addEventListener('input',()=>{state._user=$('user').value;save();render()});
+$('csv').onclick=()=>{
+  const tol=+$('tol').value||0,up=$('useplace').checked;
+  const l=[['Nom','Prénom','Naissance','Lieu','Manques','Lien recherche']].concat(rows.map(r=>[r.sur,r.given,r.by||'',r.places.BIRT,r.issues.map(i=>i.t).join(' ; '),searchUrl(r,tol,up,$('psrc').value)]));
+  const csv=l.map(r=>r.map(c=>'"'+String(c).replace(/"/g,'""')+'"').join(',')).join('\n');
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['﻿'+csv],{type:'text/csv'}));a.download='manques.csv';a.click();
+};
+}
+</script>
+</body></html>

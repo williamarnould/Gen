@@ -34,8 +34,9 @@ label.chk{display:inline-flex;gap:4px;align-items:center;margin-right:10px}detai
 
 <section class="card">
 <h2>1b. Scanner Geneanet (optionnel)</h2>
-<p class="mut">Téléchargez <a href="scan.py" download>scan.py</a> et <a href="searcher.py" download>searcher.py</a>, puis lancez <code>python3 scan.py arbre.ged -o rapport.html</code> sur votre ordinateur. Chargez ensuite le <code>rapport.json</code> généré : les meilleures fiches apparaissent dans chaque ligne.</p>
+<p class="mut">Téléchargez <a href="scan.py" download>scan.py</a> et <a href="searcher.py" download>searcher.py</a>, puis lancez <code>python3 scan.py arbre.ged -o rapport.html</code> sur votre ordinateur. Chargez ensuite le <code>rapport.json</code> généré (ou, avec GitHub Actions, déchiffrez le rapport avec votre mot de passe) : les meilleures fiches apparaissent dans chaque ligne.</p>
 <input type="file" id="rep"> <span id="repstat" class="mut"></span>
+<div id="encbox" hidden class="row" style="margin-top:8px"><span>Rapport chiffré trouvé :</span><input type="password" id="encpwd" placeholder="Mot de passe"><button id="encgo">Déchiffrer</button></div>
 </section>
 
 <section class="card" id="s2" hidden>
@@ -175,6 +176,17 @@ try{state=JSON.parse(localStorage.getItem('ag_state')||'{}')}catch(e){}
 const save=()=>{try{localStorage.setItem('ag_state',JSON.stringify(state))}catch(e){}};
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 $('user').value=state._user||'';
+const B=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+async function decryptReport(j,pwd){
+  const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(pwd),'PBKDF2',false,['deriveKey']);
+  const key=await crypto.subtle.deriveKey({name:'PBKDF2',salt:B(j.salt),iterations:j.iter,hash:'SHA-256'},k,{name:'AES-GCM',length:256},false,['decrypt']);
+  return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:B(j.iv)},key,B(j.ct))));
+}
+fetch('data/rapport.enc.json',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(j=>{if(!j)return;
+  $('encbox').hidden=false;
+  $('encgo').onclick=async()=>{try{scan=await decryptReport(j,$('encpwd').value);$('repstat').textContent=' Rapport déchiffré ('+Object.keys(scan).length+' personnes).';$('encbox').hidden=true;render()}catch(e){$('repstat').textContent=' Mot de passe incorrect.'}};
+}).catch(()=>{});
+fetch('data/rapport.json',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(j=>{if(j){scan=j;$('repstat').textContent=' Rapport automatique chargé ('+Object.keys(j).length+' personnes).';render()}}).catch(()=>{});
 function load(text){
   const g=parseGed(text);
   rows=analyse(g);
